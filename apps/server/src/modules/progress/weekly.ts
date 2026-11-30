@@ -193,7 +193,18 @@ export function decide(stats: WeeklyStats, trendSuggestion: number, trendText: s
   return { points, kcalDelta: trendSuggestion, volume, volumeText };
 }
 
-const textSchema = z.object({ text: z.string().min(1).max(1500) });
+const textSchema = z.object({
+  text: z.string().min(1).max(1500),
+  actions: z.array(z.string().min(1).max(300)).max(6).default([]),
+});
+
+const GOAL_RU: Record<string, string> = {
+  strength: 'сила',
+  hypertrophy: 'масса',
+  strength_hypertrophy: 'сила и масса',
+  fat_loss: 'сушка',
+  general_fitness: 'общая форма',
+};
 
 export async function createWeeklyReview(userId: string, ai: AiProvider): Promise<WeeklyReview> {
   const today = await userToday(userId);
@@ -203,6 +214,7 @@ export async function createWeeklyReview(userId: string, ai: AiProvider): Promis
   const decision = decide(stats, trend.kcalSuggestion, trend.text);
 
   let text = decision.points.join(' ');
+  let actions: string[] | undefined;
   let source: WeeklyReview['source'] = 'rules';
   if (ai.enabled && (await underQuota(userId, today))) {
     try {
@@ -214,13 +226,24 @@ export async function createWeeklyReview(userId: string, ai: AiProvider): Promis
         messages: [
           {
             role: 'system',
-            content:
-              'Ты строгий тренер. По сводке недели напиши человеку разбор: 3–5 предложений, без воды и похвалы ради похвалы. Главное — что мешает результату и что сделать на следующей неделе. Цифры и решения бери ровно из сводки, свои не придумывай. Без английских сокращений. Ответ — JSON {"text": "..."}.',
+            content: [
+              'Ты строгий, опытный тренер по силовым и питанию. Разбери неделю человека.',
+              'text — 4–6 предложений: свяжи цифры между собой (вес ↔ калории и белок, сила ↔ сон, самочувствие и пропуски, шаги ↔ расход). Назови главную причину, которая мешает цели, и что идёт хорошо — только если это правда.',
+              'actions — 3–5 конкретных шагов на следующую неделю: с цифрами (ккал, граммы белка и из каких продуктов, часы сна, шаги, какие упражнения и на сколько кг/подходов). Каждый шаг исполним без уточнений.',
+              'Решения по калориям и объёму уже приняты кодом — не меняй их, объясни и разложи по дням. Цифры бери ровно из сводки, свои не придумывай.',
+              'Не советуй препараты и добавки, кроме креатина и кофеина; не опускай калории ниже 1800 ккал.',
+              'По-русски, без английских сокращений и без воды. Ответ — JSON {"text": "...", "actions": ["...", "..."]}.',
+            ].join('\n'),
           },
           {
             role: 'user',
             content: [
-              `Цель: ${goal}.`,
+              `Цель: ${GOAL_RU[goal] ?? goal}.`,
+              ...(card.goals?.priorityLifts?.length
+                ? [`Приоритетные движения: ${card.goals.priorityLifts.join(', ')}.`]
+                : []),
+              `Изменение веса за неделю: ${stats.weightChangeKg ?? 'нет данных'} кг (${stats.weightChangePct ?? '?'}%).`,
+              `Самочувствие в среднем: ${stats.avgWellbeing ?? 'не отмечено'} из 5.`,
               ...decision.points,
               `Решение по калориям: ${decision.kcalDelta === 0 ? 'не менять' : `${decision.kcalDelta > 0 ? '+' : ''}${decision.kcalDelta} ккал в день`}.`,
               `Решение по объёму: ${decision.volumeText}`,
@@ -235,6 +258,7 @@ export async function createWeeklyReview(userId: string, ai: AiProvider): Promis
         },
       });
       text = result.value.text;
+      actions = result.value.actions;
       source = 'ai';
       await recordUsage(userId, today, result.tokens);
     } catch (err) {
@@ -251,6 +275,7 @@ export async function createWeeklyReview(userId: string, ai: AiProvider): Promis
     volumeText: decision.volumeText,
     points: decision.points,
     text,
+    ...(actions?.length ? { actions } : {}),
     source,
   };
   const { rows } = await pool.query<{ id: string; created_at: Date }>(

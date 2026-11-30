@@ -216,6 +216,8 @@ export interface WeeklyReview {
   /** Что хорошо, что плохо — короткими пунктами. */
   points: string[];
   text: string;
+  /** Конкретные шаги на следующую неделю от ИИ. */
+  actions?: string[];
   source: 'ai' | 'rules';
   createdAt: string;
 }

@@ -37,6 +37,21 @@ const envSchema = z.object({
   AI_MODEL_FOOD: z.string().min(1).optional(),
   AI_MODEL_NOTE: z.string().min(1).optional(),
   AI_MODEL_REVIEW: z.string().min(1).optional(),
+  /**
+   * Сильная модель для трудных задач (план, разбор тренировки, недельный разбор).
+   * Без ключа всё идёт на основную (бесплатную) модель, как раньше.
+   */
+  AI_PREMIUM_API_KEY: z.preprocess(
+    (v) => (typeof v === 'string' ? v.trim() || undefined : v),
+    z.string().optional(),
+  ),
+  AI_PREMIUM_BASE_URL: z.url().default('https://openrouter.ai/api/v1'),
+  AI_PREMIUM_MODEL: z.string().min(1).default('anthropic/claude-sonnet-5.5'),
+  /** Уровень модели по задаче: перекрывает таблицу TASK_TIER в ai/router.ts. */
+  AI_TIER_PLAN: z.enum(['standard', 'premium']).optional(),
+  AI_TIER_FOOD: z.enum(['standard', 'premium']).optional(),
+  AI_TIER_NOTE: z.enum(['standard', 'premium']).optional(),
+  AI_TIER_REVIEW: z.enum(['standard', 'premium']).optional(),
   /** Не задано — температура не передаётся (новые Claude не принимают значения ниже 1). */
   AI_TEMPERATURE: z.coerce.number().min(0).max(2).optional(),
   /** json_schema → json_object → none: клиент сам понижает режим, если провайдер его не знает. */

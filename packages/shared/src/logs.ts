@@ -62,11 +62,18 @@ export interface ExerciseAnalysis {
   record: boolean;
 }
 
+export interface CoachTip {
+  exercise: string;
+  advice: string;
+}
+
 export interface WorkoutAnalysis {
   exercises: ExerciseAnalysis[];
   summary: string;
   /** Короткий разбор от ИИ, если он подключён. */
   coachNote: string | null;
+  /** Советы ИИ по каждому упражнению: что сделать на следующей тренировке. */
+  coachTips?: CoachTip[];
   /**
    * Состояние разбора от ИИ: pending — ещё пишется, ok — готов, unavailable — ИИ не ответил
    * (можно повторить), limit — суточный лимит, disabled — ИИ не подключён.

@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { config, isTest } from '../config.js';
+import { routedAi } from './router.js';
 
 export type JsonMode = 'json_schema' | 'json_object' | 'none';
 
@@ -65,7 +66,7 @@ export interface OpenAiCompatibleOptions {
 const MODE_ORDER: JsonMode[] = ['json_schema', 'json_object', 'none'];
 
 /** Быстрые задачи: короткий ответ, думать долго незачем — таймаут 30 с. */
-const FAST_TASKS = new Set<AiTask>(['food', 'note']);
+const FAST_TASKS = new Set<AiTask>(['food']);
 /** Где Gemini рассуждает коротко: всё, кроме плана — план сложный, там рассуждения нужны. */
 const LOW_EFFORT_TASKS = new Set<AiTask>(['food', 'note', 'review']);
 const FAST_TIMEOUT_MS = 30_000;
@@ -245,6 +246,21 @@ export const disabledAi: AiProvider = {
 };
 
 export function aiFromConfig(): AiProvider {
+  return routedAi({ standard: standardFromConfig(), premium: premiumFromConfig() });
+}
+
+function premiumFromConfig(): AiProvider | null {
+  if (!config.AI_PREMIUM_API_KEY) return null;
+  return openAiCompatible({
+    baseUrl: config.AI_PREMIUM_BASE_URL,
+    apiKey: config.AI_PREMIUM_API_KEY,
+    model: config.AI_PREMIUM_MODEL,
+    jsonMode: config.AI_JSON_MODE,
+    timeoutMs: config.AI_TIMEOUT_MS,
+  });
+}
+
+function standardFromConfig(): AiProvider {
   if (!config.AI_API_KEY) return disabledAi;
   return openAiCompatible({
     baseUrl: config.AI_BASE_URL,

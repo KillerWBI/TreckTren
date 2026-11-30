@@ -19,6 +19,7 @@ import { loadExercises } from '../exercises/repo.js';
 import { loadContext, SESSION_SELECT, toSessionView, type SessionRow } from '../plan/service.js';
 import { userToday, writeStrength } from '../strength/service.js';
 import { analyzeWorkout } from './analysis.js';
+import { buildCoachNoteMessages, coachNoteSchema, type CoachNoteOutput } from './coach-prompt.js';
 
 interface WorkoutRow {
   id: string;
@@ -372,12 +373,6 @@ async function easeNextSession(userId: string, afterDate: string, sessionId: str
 
 const round2 = (n: number) => Math.round(n * 100) / 100;
 
-const noteSchema = z.object({ note: z.string().min(1).max(500) });
-
-/**
- * Разбор тренировки от ИИ — отдельным запросом после завершения. Не получился — статус
- * «unavailable» с причиной, разбор по правилам остаётся, повторить можно кнопкой.
- */
 export async function writeCoachNote(
   userId: string,
   id: string,
@@ -412,25 +407,25 @@ export async function writeCoachNote(
   }
 
   try {
-    const result = await ai.generateJson({
+    const [view, { card }] = await Promise.all([getWorkout(userId, id), getCard(userId)]);
+    const result = await ai.generateJson<CoachNoteOutput>({
       name: 'workout_note',
       task: 'note',
-      schema: noteSchema,
-      maxTokens: 4000,
-      messages: [
-        {
-          role: 'system',
-          content:
-            'Ты строгий тренер. По разбору тренировки напиши 2–3 коротких предложения человеку: главное, что получилось, что нет, и что сделать на следующей. Без похвалы ради похвалы, без английских сокращений, на русском. Ответ — JSON {"note": "..."}.',
-        },
-        {
-          role: 'user',
-          content: `${analysis.summary}\n${analysis.exercises.map((e) => `${e.name}: ${e.text}`).join('\n')}`,
-        },
-      ],
+      schema: coachNoteSchema,
+      maxTokens: 6000,
+      messages: buildCoachNoteMessages({
+        analysis,
+        sets: view.workout.sets,
+        session: view.session,
+        card,
+        readiness: workout.readiness,
+        notes: workout.notes,
+      }),
       validate: (raw) => {
-        const r = noteSchema.safeParse(raw);
-        return r.success ? { ok: true, value: r.data } : { ok: false, errors: ['нужно поле note'] };
+        const r = coachNoteSchema.safeParse(raw);
+        return r.success
+          ? { ok: true, value: r.data }
+          : { ok: false, errors: r.error.issues.map((i) => `${i.path.join('.')}: ${i.message}`) };
       },
     });
     await pool.query(
@@ -439,12 +434,12 @@ export async function writeCoachNote(
        DO UPDATE SET requests = ai_usage.requests + 1, tokens = ai_usage.tokens + EXCLUDED.tokens`,
       [userId, today, result.tokens],
     );
-    return save({ coachNote: result.value.note, coachStatus: 'ok' });
+    return save({ coachNote: result.value.note, coachTips: result.value.tips, coachStatus: 'ok' });
   } catch (err) {
     if (!(err instanceof AiError)) throw err;
     console.warn(`[ai] разбор тренировки не получен: ${err.kind}: ${err.message}`);
     const reasons: Record<AiError['kind'], string> = {
-      timeout: 'ИИ не ответил за 30 секунд',
+      timeout: 'ИИ не ответил вовремя',
       rate_limited: 'Лимит запросов к ИИ исчерпан, подожди минуту',
       http: 'ИИ сейчас недоступен',
       bad_response: 'ИИ вернул ответ, который не удалось прочитать',

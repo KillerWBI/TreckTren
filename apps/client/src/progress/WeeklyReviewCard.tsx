@@ -90,6 +90,16 @@ function ReviewBody({ review }: { review: WeeklyReview }) {
     <>
       {/* По правилам текст — те же пункты подряд; показываем его только от ИИ. */}
       {review.source === 'ai' && <p className="weekly-text">{review.text}</p>}
+      {review.source === 'ai' && review.actions && review.actions.length > 0 && (
+        <>
+          <h3 className="group-title">На следующую неделю</h3>
+          <ol className="weekly-actions">
+            {review.actions.map((a) => (
+              <li key={a}>{a}</li>
+            ))}
+          </ol>
+        </>
+      )}
 
       <div className="adherence">
         <span className="stat">

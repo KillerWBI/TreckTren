@@ -506,7 +506,7 @@ describe('тренировка: убрать упражнение и разбо�
     expect(failed.workout.analysis).toMatchObject({
       coachNote: null,
       coachStatus: 'unavailable',
-      coachError: 'ИИ не ответил за 30 секунд',
+      coachError: 'ИИ не ответил вовремя',
     });
 
     const ok = (

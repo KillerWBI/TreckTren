@@ -656,9 +656,23 @@ function Analysis({ data, analysis }: { data: WorkoutResponse; analysis: Workout
           <p>{analysis.coachNote}</p>
         </blockquote>
       )}
+      {analysis.coachTips && analysis.coachTips.length > 0 && (
+        <section className="plan-step" aria-labelledby="tips-heading">
+          <h2 id="tips-heading" className="group-title">
+            Советы тренера по упражнениям
+          </h2>
+          <ul className="next-changes coach-tips">
+            {analysis.coachTips.map((t) => (
+              <li key={t.exercise}>
+                <strong>{t.exercise}.</strong> {t.advice}
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
       {waiting && !analysis.coachNote && (
         <p className="plan-hint" role="status">
-          Тренер пишет разбор… до 30 секунд. Расчёт по упражнениям уже готов, он ниже.
+          Тренер пишет разбор… до минуты. Расчёт по упражнениям уже готов, он ниже.
         </p>
       )}
       {failed && (
