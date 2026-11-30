@@ -19,7 +19,13 @@ import { loadExercises } from '../exercises/repo.js';
 import { loadContext, SESSION_SELECT, toSessionView, type SessionRow } from '../plan/service.js';
 import { userToday, writeStrength } from '../strength/service.js';
 import { analyzeWorkout } from './analysis.js';
-import { buildCoachNoteMessages, coachNoteSchema, type CoachNoteOutput } from './coach-prompt.js';
+import {
+  buildCoachNoteMessages,
+  checkTips,
+  coachNoteSchema,
+  weightCeilings,
+  type CoachNoteOutput,
+} from './coach-prompt.js';
 
 interface WorkoutRow {
   id: string;
@@ -408,6 +414,11 @@ export async function writeCoachNote(
 
   try {
     const [view, { card }] = await Promise.all([getWorkout(userId, id), getCard(userId)]);
+    const ceilings = weightCeilings({
+      analysis,
+      sets: view.workout.sets,
+      session: view.session,
+    });
     const result = await ai.generateJson<CoachNoteOutput>({
       name: 'workout_note',
       task: 'note',
@@ -423,9 +434,14 @@ export async function writeCoachNote(
       }),
       validate: (raw) => {
         const r = coachNoteSchema.safeParse(raw);
-        return r.success
-          ? { ok: true, value: r.data }
-          : { ok: false, errors: r.error.issues.map((i) => `${i.path.join('.')}: ${i.message}`) };
+        if (r.success) {
+          const errors = checkTips(r.data, ceilings);
+          return errors.length ? { ok: false, errors } : { ok: true, value: r.data };
+        }
+        return {
+          ok: false,
+          errors: r.error.issues.map((i) => `${i.path.join('.')}: ${i.message}`),
+        };
       },
     });
     await pool.query(

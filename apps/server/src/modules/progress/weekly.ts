@@ -132,6 +132,14 @@ export async function weeklyStats(userId: string, card: AthleteCard, today: stri
   return { weekStart, stats, trend };
 }
 
+/**
+ * Еда записана не вся: меньше 3 дней с записями или меньше половины нормы в среднем.
+ * Тогда «недоедаешь» — не вывод, а артефакт пустого дневника.
+ */
+function partialFood(stats: WeeklyStats, pct: number) {
+  return stats.foodDays < 3 || pct < 50;
+}
+
 /** Решения по неделе — кодом: калории в рамках ±300, объём вверх / держим / вниз. */
 export function decide(stats: WeeklyStats, trendSuggestion: number, trendText: string) {
   const points: string[] = [];
@@ -140,14 +148,30 @@ export function decide(stats: WeeklyStats, trendSuggestion: number, trendText: s
   if (stats.avgKcal !== null && stats.avgNormKcal) {
     const pct = Math.round((stats.avgKcal / stats.avgNormKcal) * 100);
     points.push(
-      `Калории: в среднем ${stats.avgKcal.toLocaleString('ru-RU')} из ${stats.avgNormKcal.toLocaleString('ru-RU')} (${pct}%) за ${stats.foodDays} дн. с записями.${pct < 90 ? ' Недоедаешь — рост встанет.' : pct > 110 ? ' Перебор — лишнее уйдёт в жир.' : ''}`,
+      `Калории: в среднем ${stats.avgKcal.toLocaleString('ru-RU')} из ${stats.avgNormKcal.toLocaleString('ru-RU')} (${pct}%) за ${stats.foodDays} дн. с записями.${
+        partialFood(stats, pct)
+          ? ' Записей мало или они неполные — по ним нельзя судить, недоедаешь ли ты. Записывай всю еду хотя бы 4 дня в неделю.'
+          : pct < 90
+            ? ' Недоедаешь — рост встанет.'
+            : pct > 110
+              ? ' Перебор — лишнее уйдёт в жир.'
+              : ''
+      }`,
     );
   } else {
     points.push('Еда не записана — без неё калории не сверить. Записывай хотя бы основные приёмы.');
   }
   if (stats.avgProteinG !== null && stats.proteinNormG) {
     points.push(
-      `Белок: ${stats.avgProteinG} г из ${stats.proteinNormG}.${stats.avgProteinG < stats.proteinNormG * 0.85 ? ' Мало — мышцам не из чего расти.' : ''}`,
+      `Белок: ${stats.avgProteinG} г из ${stats.proteinNormG}.${
+        stats.avgKcal !== null &&
+        stats.avgNormKcal &&
+        partialFood(stats, Math.round((stats.avgKcal / stats.avgNormKcal) * 100))
+          ? ''
+          : stats.avgProteinG < stats.proteinNormG * 0.85
+            ? ' Мало — мышцам не из чего расти.'
+            : ''
+      }`,
     );
   }
   if (stats.avgSteps !== null)
@@ -231,6 +255,8 @@ export async function createWeeklyReview(userId: string, ai: AiProvider): Promis
               'text — 4–6 предложений: свяжи цифры между собой (вес ↔ калории и белок, сила ↔ сон, самочувствие и пропуски, шаги ↔ расход). Назови главную причину, которая мешает цели, и что идёт хорошо — только если это правда.',
               'actions — 3–5 конкретных шагов на следующую неделю: с цифрами (ккал, граммы белка и из каких продуктов, часы сна, шаги, какие упражнения и на сколько кг/подходов). Каждый шаг исполним без уточнений.',
               'Решения по калориям и объёму уже приняты кодом — не меняй их, объясни и разложи по дням. Цифры бери ровно из сводки, свои не придумывай.',
+              'Числа «максимум X → Y кг» — расчётный максимум на 1 повтор, а не рабочий вес. Рабочие веса не назначай: их считает план; про силовые говори только о технике, объёме и регулярности.',
+              'Если сказано, что записей мало или они неполные — не делай выводов о недоедании, первым шагом поставь «записывать всю еду».',
               'Не советуй препараты и добавки, кроме креатина и кофеина; не опускай калории ниже 1800 ккал.',
               'По-русски, без английских сокращений и без воды. Ответ — JSON {"text": "...", "actions": ["...", "..."]}.',
             ].join('\n'),

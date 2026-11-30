@@ -86,3 +86,18 @@ describe('Распределение задач по моделям', () => {
     expect((await ai.generateJson(req('plan'))).model).toBe('weak');
   });
 });
+
+describe('Разбор тренировки: правило +5%', () => {
+  it('совет выше потолка не проходит проверку', async () => {
+    const { checkTips, maxNextKg } = await import('../src/modules/workouts/coach-prompt.js');
+    expect(maxNextKg(70)).toBe(73.5);
+    const ceilings = new Map([['тяга штанги в наклоне', 73.5]]);
+    const bad = { note: 'x', tips: [{ exercise: 'Тяга штанги в наклоне', advice: 'Бери 75 кг.' }] };
+    const ok = {
+      note: 'x',
+      tips: [{ exercise: 'Тяга штанги в наклоне', advice: 'Бери 72,5 кг.' }],
+    };
+    expect(checkTips(bad, ceilings)).toHaveLength(1);
+    expect(checkTips(ok, ceilings)).toEqual([]);
+  });
+});
