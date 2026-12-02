@@ -187,8 +187,11 @@ export interface DayNorm extends Macros {
     goal: number;
     adjust: number;
   };
-  /** logged — шаги вписаны, average — средние из карточки, none — нет данных. */
-  stepsSource: 'logged' | 'average' | 'none';
+  /**
+   * logged — шаги вписаны за этот день, history — среднее из своих записей за 2 недели,
+   * average — средние из профиля (записей мало), none — нет данных.
+   */
+  stepsSource: 'logged' | 'history' | 'average' | 'none';
   trainingDay: boolean;
   weightKg: number;
   /** Норма упёрлась в нижнюю границу 1800 ккал. */

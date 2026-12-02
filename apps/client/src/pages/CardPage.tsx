@@ -68,7 +68,7 @@ export function CardPage() {
         <div className="col">
           <section className="section-group" aria-labelledby="required-heading">
             <h2 id="required-heading" className="group-title">
-              Обязательное для первого плана
+              Основное — нужно для плана
             </h2>
             {rows(true)}
           </section>
