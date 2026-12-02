@@ -18,7 +18,7 @@ export function WeightChart({ points }: { points: WeightPoint[] }) {
   const line = points
     .map((p, i) => (p.avg7 === null ? null : `${x(i).toFixed(1)},${y(p.avg7).toFixed(1)}`))
     .filter(Boolean);
-  const label = `Вес за 4 недели: от ${min.toFixed(1)} до ${max.toFixed(1)} кг`;
+  const label = `Вес за 4 недели: от ${fmtKg(Math.min(...values))} до ${fmtKg(Math.max(...values))} кг`;
 
   return (
     <figure className="weight-chart">
@@ -38,9 +38,11 @@ export function WeightChart({ points }: { points: WeightPoint[] }) {
           <i className="legend-line" /> средняя за 7 дней
         </span>
         <span className="weight-range">
-          {max.toFixed(1).replace('.', ',')} / {min.toFixed(1).replace('.', ',')} кг
+          {fmtKg(Math.min(...values))}–{fmtKg(Math.max(...values))} кг
         </span>
       </figcaption>
     </figure>
   );
 }
+
+const fmtKg = (n: number) => n.toFixed(1).replace('.', ',');

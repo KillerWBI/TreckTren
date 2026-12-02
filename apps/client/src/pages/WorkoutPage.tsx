@@ -76,6 +76,8 @@ function Logger({ data }: { data: WorkoutResponse }) {
   const [lastSavedAt, setLastSavedAt] = useState<number | null>(null);
   const [notes, setNotes] = useState('');
   const [error, setError] = useState('');
+  /** Упражнения плана без единого подхода — перед завершением переспрашиваем один раз. */
+  const [confirmSkip, setConfirmSkip] = useState(false);
 
   const outbox = useOutbox();
   const waiting = outbox.filter((i) => i.path === `/workouts/${workout.id}/sets`);
@@ -212,10 +214,16 @@ function Logger({ data }: { data: WorkoutResponse }) {
     0,
   );
 
+  const skipped = planned.filter((p) => !(rows[p.slug] ?? []).some((r) => r.saved));
+
   const onFinish = async () => {
     setError('');
     if (unsaved > 0) {
       setError(`Не записано подходов: ${unsaved}. Нажми «Записать» у каждого или очисти повторы.`);
+      return;
+    }
+    if (skipped.length > 0 && !confirmSkip) {
+      setConfirmSkip(true);
       return;
     }
     if (waiting.length > 0) {
@@ -317,13 +325,23 @@ function Logger({ data }: { data: WorkoutResponse }) {
           {error}
         </p>
       )}
+      {confirmSkip && skipped.length > 0 && (
+        <p className="form-error" role="alert">
+          Не сделано: {skipped.map((p) => names.get(p.slug)?.name ?? p.slug).join(', ')}. Тренер
+          засчитает их как пропуск. Точно завершить?
+        </p>
+      )}
       <button
         type="button"
         className="button button-wide workout-finish"
         onClick={() => void onFinish()}
         disabled={finish.isPending || savedCount === 0}
       >
-        {finish.isPending ? 'Разбираю тренировку…' : 'Завершить и получить разбор'}
+        {finish.isPending
+          ? 'Разбираю тренировку…'
+          : confirmSkip && skipped.length > 0
+            ? 'Да, завершить'
+            : 'Завершить и получить разбор'}
       </button>
       <p className="plan-hint">
         Подходы уже сохранены — можно выйти и вернуться. Завершай, когда всё сделал: после этого

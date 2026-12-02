@@ -5,7 +5,7 @@ import { config } from '../../config.js';
 import { addDays } from '../../dates.js';
 import { pool } from '../../db.js';
 import { getCard } from '../card/service.js';
-import { computeNorm, computeTrend, type WeightRow } from '../day/norm.js';
+import { computeNorm, computeTrend, historyStepsAvg, type WeightRow } from '../day/norm.js';
 import { userToday } from '../strength/service.js';
 import { getProgress } from './service.js';
 
@@ -18,6 +18,12 @@ export async function weeklyStats(userId: string, card: AthleteCard, today: stri
   const weekStart = addDays(today, -6);
   const progress = await getProgress(userId, 14);
   const week = progress.days.filter((d) => d.date >= weekStart);
+  // Еда — только по закрытым дням: сегодня записан, например, один завтрак, и это не «недоедание».
+  const foodWeek = progress.days.filter((d) => d.date >= addDays(today, -7) && d.date < today);
+  // Шаги, где день не вписан: своё среднее за 2 недели, а не цифра из профиля.
+  const loggedSteps = progress.days.flatMap((d) =>
+    d.steps !== null && d.steps > 0 ? [{ steps: d.steps }] : [],
+  );
 
   const [weights, workouts, versions, profile] = await Promise.all([
     pool.query<WeightRow>(
@@ -27,7 +33,7 @@ export async function weeklyStats(userId: string, card: AthleteCard, today: stri
     pool.query<{ date: string; minutes: number | null }>(
       `SELECT date, extract(epoch FROM finished_at - started_at) / 60 AS minutes
        FROM workouts WHERE user_id = $1 AND date BETWEEN $2 AND $3 AND finished_at IS NOT NULL`,
-      [userId, weekStart, today],
+      [userId, addDays(today, -7), today],
     ),
     pool.query<{ snapshot: AthleteCard; created_at: Date }>(
       `SELECT snapshot, created_at FROM card_versions WHERE user_id = $1 ORDER BY version`,
@@ -52,13 +58,14 @@ export async function weeklyStats(userId: string, card: AthleteCard, today: stri
   const eaten: number[] = [];
   const protein: number[] = [];
   let proteinNorm: number | null = null;
-  for (const d of week.filter((x) => x.kcal !== null)) {
+  for (const d of foodWeek.filter((x) => x.kcal !== null)) {
     const minutes = trainedOn.get(d.date);
     const { norm } = computeNorm({
       card,
       date: d.date,
       weightKg: trend.avg7 ?? card.basics?.weightKg ?? null,
       steps: d.steps,
+      historySteps: historyStepsAvg(loggedSteps),
       trainingMinutes: minutes !== undefined ? Math.min(180, Math.max(20, minutes ?? 60)) : null,
       adjust,
     });
@@ -230,12 +237,65 @@ const GOAL_RU: Record<string, string> = {
   general_fitness: 'общая форма',
 };
 
+const WEEKDAY_RU = ['вс', 'пн', 'вт', 'ср', 'чт', 'пт', 'сб'];
+
+/** Тренировки по плану на ближайшие 7 дней — чтобы разбор не придумывал свой график. */
+async function nextWeekPlan(userId: string, today: string): Promise<string> {
+  const { rows } = await pool.query<{ date: string; title: string }>(
+    `SELECT s.date, s.planned_json->>'title' AS title FROM scheduled_sessions s
+     JOIN training_blocks b ON b.id = s.block_id AND b.status = 'active'
+     WHERE s.user_id = $1 AND s.date BETWEEN $2 AND $3
+       AND jsonb_array_length(s.planned_json->'exercises') > 0
+     ORDER BY s.date`,
+    [userId, today, addDays(today, 6)],
+  );
+  if (rows.length === 0) return 'На следующие 7 дней тренировок в плане нет.';
+  const days = rows.map(
+    (r) => `${WEEKDAY_RU[new Date(`${r.date}T12:00:00Z`).getUTCDay()]} — ${r.title}`,
+  );
+  return `План на следующие 7 дней уже составлен (${rows.length} трен.): ${days.join(', ')}. Дни, упражнения, подходы и веса в нём не меняй.`;
+}
+
+/** Подходы × повторы или «3 силовые в неделю» — это работа плана, а не недельного разбора. */
+const PRESCRIBES_TRAINING =
+  /\d+\s*(?:подход\S*\s*)?[×xх]\s*\d+|\d+\s+(?:силов\S+\s+)?(?:сесси|тренировк)\S*\s+в\s+неделю/i;
+const UNDEREATING =
+  /недоеда|не\s+хватает\s+(?:энерги|калори|строител)|мало\s+(?:калори|еды)|дефицит\s+калори/i;
+
+/**
+ * Проверка ответа: не назначает свои тренировки поверх плана и не говорит «недоедаешь»,
+ * когда еда записана не вся. Ошибки уходят модели на исправление.
+ */
+export function checkWeekly(
+  output: { text: string; actions: string[] },
+  partial: boolean,
+): string[] {
+  const errors: string[] = [];
+  output.actions.forEach((a, i) => {
+    if (PRESCRIBES_TRAINING.test(a)) {
+      errors.push(
+        `actions.${i}: не назначай подходы×повторы и число тренировок — это делает план. Про тренировки — только регулярность и техника.`,
+      );
+    }
+  });
+  if (partial && [output.text, ...output.actions].some((t) => UNDEREATING.test(t))) {
+    errors.push(
+      'Еда записана не вся — нельзя писать про недоедание или нехватку калорий. Скажи, что записей мало.',
+    );
+  }
+  return errors;
+}
+
 export async function createWeeklyReview(userId: string, ai: AiProvider): Promise<WeeklyReview> {
   const today = await userToday(userId);
   const { card } = await getCard(userId);
   const { weekStart, stats, trend } = await weeklyStats(userId, card, today);
   const goal = card.goals?.primary ?? 'general_fitness';
   const decision = decide(stats, trend.kcalSuggestion, trend.text);
+  const partial =
+    stats.avgKcal === null ||
+    !stats.avgNormKcal ||
+    partialFood(stats, Math.round((stats.avgKcal / stats.avgNormKcal) * 100));
 
   let text = decision.points.join(' ');
   let actions: string[] | undefined;
@@ -253,7 +313,8 @@ export async function createWeeklyReview(userId: string, ai: AiProvider): Promis
             content: [
               'Ты строгий, опытный тренер по силовым и питанию. Разбери неделю человека.',
               'text — 4–6 предложений: свяжи цифры между собой (вес ↔ калории и белок, сила ↔ сон, самочувствие и пропуски, шаги ↔ расход). Назови главную причину, которая мешает цели, и что идёт хорошо — только если это правда.',
-              'actions — 3–5 конкретных шагов на следующую неделю: с цифрами (ккал, граммы белка и из каких продуктов, часы сна, шаги, какие упражнения и на сколько кг/подходов). Каждый шаг исполним без уточнений.',
+              'actions — 3–5 конкретных шагов на следующую неделю: с цифрами (ккал, граммы белка и из каких продуктов, часы сна, шаги). Каждый шаг исполним без уточнений.',
+              'Тренировки уже расписаны в плане: не назначай свои дни, число тренировок, упражнения, подходы×повторы и веса. Про тренировки — только регулярность (не пропускать дни плана), техника, запас, восстановление.',
               'Решения по калориям и объёму уже приняты кодом — не меняй их, объясни и разложи по дням. Цифры бери ровно из сводки, свои не придумывай.',
               'Числа «максимум X → Y кг» — расчётный максимум на 1 повтор, а не рабочий вес. Рабочие веса не назначай: их считает план; про силовые говори только о технике, объёме и регулярности.',
               'Если сказано, что записей мало или они неполные — не делай выводов о недоедании, первым шагом поставь «записывать всю еду».',
@@ -273,14 +334,15 @@ export async function createWeeklyReview(userId: string, ai: AiProvider): Promis
               ...decision.points,
               `Решение по калориям: ${decision.kcalDelta === 0 ? 'не менять' : `${decision.kcalDelta > 0 ? '+' : ''}${decision.kcalDelta} ккал в день`}.`,
               `Решение по объёму: ${decision.volumeText}`,
+              await nextWeekPlan(userId, today),
             ].join('\n'),
           },
         ],
         validate: (raw) => {
           const r = textSchema.safeParse(raw);
-          return r.success
-            ? { ok: true, value: r.data }
-            : { ok: false, errors: ['нужно поле text'] };
+          if (!r.success) return { ok: false, errors: ['нужно поле text'] };
+          const errors = checkWeekly(r.data, partial);
+          return errors.length > 0 ? { ok: false, errors } : { ok: true, value: r.data };
         },
       });
       text = result.value.text;

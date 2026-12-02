@@ -16,7 +16,7 @@ import { pool, withTransaction } from '../../db.js';
 import { AppError, notFound } from '../../errors.js';
 import { getCard } from '../card/service.js';
 import { loadExercises } from '../exercises/repo.js';
-import { loadContext, SESSION_SELECT, toSessionView, type SessionRow } from '../plan/service.js';
+import { loadContext, sessionViewById } from '../plan/service.js';
 import { userToday, writeStrength } from '../strength/service.js';
 import { analyzeWorkout } from './analysis.js';
 import {
@@ -111,10 +111,7 @@ export async function getWorkout(userId: string, id: string): Promise<WorkoutRes
   ]);
   let session = null;
   if (workout.session_id) {
-    const { rows } = await pool.query<SessionRow>(`${SESSION_SELECT} WHERE s.id = $1`, [
-      workout.session_id,
-    ]);
-    if (rows[0]) session = toSessionView(rows[0], ctx, today);
+    session = await sessionViewById(workout.session_id, ctx, today);
   }
   return {
     workout: {

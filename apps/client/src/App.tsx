@@ -1,5 +1,5 @@
-import { lazy, Suspense, type ReactNode } from 'react';
-import { Navigate, NavLink, Outlet, Route, Routes } from 'react-router-dom';
+import { lazy, Suspense, useEffect, type ReactNode } from 'react';
+import { Navigate, NavLink, Outlet, Route, Routes, useLocation } from 'react-router-dom';
 import { CalendarDays, ChartLine, House, Settings, UserRound } from 'lucide-react';
 import { useAuth } from './auth/AuthContext';
 import { Logo } from './components/Logo';
@@ -80,10 +80,20 @@ function NavItem({ to, label, icon: Icon, end }: (typeof NAV)[number]) {
  * Телефон — нижние вкладки, ПК (от 1024 px) — боковое меню.
  * Сверху ничего нет: экран начинается сразу с заголовка раздела.
  */
+/** Новый экран открывается сверху, а не на прокрутке прошлого (кроме ссылок с #якорем). */
+function ScrollToTop() {
+  const { pathname, hash } = useLocation();
+  useEffect(() => {
+    if (!hash) window.scrollTo(0, 0);
+  }, [pathname, hash]);
+  return null;
+}
+
 function Shell() {
   const { mode } = useAuth();
   return (
     <div className="shell">
+      <ScrollToTop />
       <nav className="sidebar" aria-label="Разделы приложения">
         <Logo />
         {NAV.map((item) => (

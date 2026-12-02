@@ -20,7 +20,13 @@ import { AppError, notFound } from '../../errors.js';
 import { getCard } from '../card/service.js';
 import { userToday } from '../strength/service.js';
 import { proteinSuggestions } from './foods.js';
-import { computeNorm, computeTrend, type WeightRow } from './norm.js';
+import {
+  computeNorm,
+  computeTrend,
+  historyStepsAvg,
+  HISTORY_STEPS_DAYS,
+  type WeightRow,
+} from './norm.js';
 
 /** Задним числом можно править до 60 дней; будущие дни — нельзя. */
 const MAX_DAYS_BACK = 60;
@@ -100,7 +106,7 @@ function toMeal(r: MealRow): MealView {
 export async function getDay(userId: string, date: string): Promise<DayResponse> {
   await checkDate(userId, date);
   const today = await userToday(userId);
-  const [{ card }, profile, weights, steps, meals, session, workout, recent, wellbeing] =
+  const [{ card }, profile, weights, steps, meals, session, workout, recent, wellbeing, pastSteps] =
     await Promise.all([
       getCard(userId),
       pool.query<{ calorie_adjust: number; calorie_adjust_at: string | null }>(
@@ -151,6 +157,10 @@ export async function getDay(userId: string, date: string): Promise<DayResponse>
         'SELECT sleep_hours, sleep_score, wellbeing_score FROM wellbeing_logs WHERE user_id = $1 AND date = $2',
         [userId, date],
       ),
+      pool.query<{ steps: number }>(
+        'SELECT steps FROM step_logs WHERE user_id = $1 AND date >= $2 AND date < $3 AND steps > 0',
+        [userId, addDays(date, -HISTORY_STEPS_DAYS), date],
+      ),
     ]);
 
   const adjust = profile.rows[0]?.calorie_adjust ?? 0;
@@ -182,6 +192,7 @@ export async function getDay(userId: string, date: string): Promise<DayResponse>
     date,
     weightKg,
     steps: steps.rows[0]?.steps ?? null,
+    historySteps: historyStepsAvg(pastSteps.rows),
     trainingMinutes,
     adjust,
   });
@@ -318,8 +329,14 @@ export async function setCalorieAdjust(userId: string, kcal: number) {
 /* Разбор еды текстом ----------------------------------------------------- */
 
 const FOOD_SYSTEM = `Ты считаешь калории. Разбери приём пищи на продукты и посчитай КБЖУ по средним справочным данным.
-Для каждого продукта: name — коротко по-русски; grams — масса в граммах (штуки и ложки переведи: яйцо ~55 г без скорлупы, ломтик хлеба ~30 г, столовая ложка масла ~15 г, банан ~120 г); kcal, proteinG, fatG, carbsG — на эту массу.
-Крупы и макароны — если не сказано «сухой», считай варёными. Ответ — только JSON {"items": [...], "note": "..."}; note — одной фразой, что предположил, если было неоднозначно (жирность, способ готовки). Ничего не выдумывай сверх сказанного.`;
+Для каждого продукта: name — коротко по-русски, со штуками, если они названы («Вафли, 2 шт.»); grams — масса в граммах на всё количество (штуки и ложки переведи: яйцо ~55 г без скорлупы, ломтик хлеба ~30 г, столовая ложка масла ~15 г, банан ~120 г, вафля ~10 г); kcal, proteinG, fatG, carbsG — на эту массу.
+Количество не теряй: «2 вафельки» — это 2 штуки, «3 яйца» — 3 штуки.
+Только то, что названо: не добавляй сыр, соусы, масло, овощи и другие продукты, которых нет в тексте. Блюдо из нескольких названных частей («лаваш с грудкой») — отдельные позиции по каждой части.
+Опечатки и уменьшительные слова понимай по смыслу («фавелька» — вафелька, «гречка» — варёная гречка). Если слово не понять — позиция с этим словом и пометкой «?» в name, а не другой продукт.
+Крупы и макароны — если не сказано «сухой», считай варёными. Ответ — только JSON {"items": [...], "note": "..."}; note — одной фразой, что предположил (вес штуки, жирность, способ готовки).`;
+
+/** Меняется при правке промпта: старые разборы из кэша не мешают новым. */
+const FOOD_PROMPT_VERSION = 'v2';
 
 const normalize = (text: string) => text.toLowerCase().replace(/\s+/g, ' ').trim();
 
@@ -342,7 +359,9 @@ export async function parseMeal(
   text: string,
   ai: AiProvider,
 ): Promise<ParsedFood & { cached: boolean }> {
-  const key = createHash('sha256').update(normalize(text)).digest('hex');
+  const key = createHash('sha256')
+    .update(`${FOOD_PROMPT_VERSION}:${normalize(text)}`)
+    .digest('hex');
   const cached = await pool.query<{ result: ParsedFood }>(
     'SELECT result FROM food_parse_cache WHERE text_key = $1',
     [key],

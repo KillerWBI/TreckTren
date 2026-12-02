@@ -354,7 +354,10 @@ const PHASE_TEXT: Record<SessionView['phase'], string> = {
 function PlanView({ plan, card, onRebuild, onReschedule }: ViewProps) {
   const block = plan.block!;
   const today = todayIso();
-  const next = plan.sessions.find((s) => s.date >= today && s.exercises.length > 0);
+  // Ближайшая — первая ещё не сделанная: тренировку можно провести раньше её дня.
+  const next = plan.sessions.find(
+    (s) => s.date >= today && s.exercises.length > 0 && !s.workout?.finished && !s.result,
+  );
   const [openIds, setOpenIds] = useState<Set<string>>(() => new Set(next ? [next.id] : []));
   const [baselineOpen, setBaselineOpen] = useState(false);
   const [whyOpen, setWhyOpen] = useState(false);

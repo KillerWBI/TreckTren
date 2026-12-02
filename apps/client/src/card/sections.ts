@@ -155,7 +155,7 @@ export const SECTIONS: SectionDef[] = [
         b?.birthDate &&
           `${ageFrom(b.birthDate)} ${plural(ageFrom(b.birthDate), ['год', 'года', 'лет'])}`,
         b?.heightCm && `${num(b.heightCm)} см`,
-        b?.weightKg && `${num(b.weightKg)} кг`,
+        b?.weightKg && `вес в анкете ${num(b.weightKg)} кг`,
         b?.bodyFatPct && `жир ${num(b.bodyFatPct)}%`,
       ]),
   },
