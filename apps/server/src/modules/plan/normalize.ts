@@ -53,6 +53,11 @@ export function normalizeTemplate(raw: unknown, available: Exercise[]): Normaliz
     for (const x of session.exercises) {
       if (x.repsMin > x.repsMax) [x.repsMin, x.repsMax] = [x.repsMax, x.repsMin];
     }
+    if (!titleSaysContent(session.title)) {
+      errors.push(
+        `${session.key}: название «${session.title}» ничего не говорит — назови по главному движению или мышцам («Присед», «Грудь, плечи, трицепс», «Верх 1»)`,
+      );
+    }
     if (session.exercises.length < 2) {
       errors.push(`В тренировке ${session.key} меньше двух упражнений из списка`);
     }
@@ -87,4 +92,13 @@ function cleanFacts(value: unknown): TextFacts | undefined {
   const targets = pick(v.targets, textTargetSchema).slice(0, 10);
   if (lifts.length === 0 && targets.length === 0) return undefined;
   return { lifts, targets };
+}
+
+/** «Тренировка A», «День 1», «Session B» — название, по которому не понять, что за день. */
+const GENERIC_TITLE =
+  /^(?:тренировка|трен\.?|день|занятие|сессия|session|workout|day)\s*[a-zа-я0-9]{0,2}$|^[a-zа-я0-9]{1,2}$/i;
+
+export function titleSaysContent(title: string): boolean {
+  const t = title.trim();
+  return t.length > 0 && !GENERIC_TITLE.test(t) && !/[a-z]{3,}/i.test(t);
 }

@@ -65,7 +65,25 @@ const ZONE_MUSCLES: Record<Zone, string[] | null> = {
 
 interface SplitDef {
   name: string;
-  sessions: Array<{ key: string; title: string; zone: Zone; slots: Slot[] }>;
+  /** byLifts — силовые дни: название по главным движениям, которые реально встали в тренировку. */
+  sessions: Array<{ key: string; title: string; zone: Zone; slots: Slot[]; byLifts?: boolean }>;
+}
+
+/** Короткие названия движений троеборья и жима стоя для названия дня. */
+const LIFT_TITLE: Record<string, string> = {
+  'barbell-back-squat': 'Присед',
+  'front-squat': 'Фронтальный присед',
+  'bench-press': 'Жим лёжа',
+  deadlift: 'Становая',
+  'overhead-press': 'Жим стоя',
+};
+
+/** «Присед и жим лёжа»: главные движения дня; без штанги — названия самих упражнений. */
+export function liftsTitle(mains: Exercise[]): string | null {
+  const names = mains.slice(0, 2).map((e) => LIFT_TITLE[e.slug] ?? e.name);
+  if (names.length === 0) return null;
+  const [first, second] = names;
+  return second ? `${first} и ${second.charAt(0).toLowerCase()}${second.slice(1)}` : first!;
 }
 
 const STRENGTH_GOALS: readonly Goal[] = ['strength', 'strength_hypertrophy'];
@@ -80,6 +98,7 @@ function strengthSplit(perWeek: number): SplitDef | null {
           key: 'A',
           title: 'Присед и жим',
           zone: 'full',
+          byLifts: true,
           slots: [
             main('squat'),
             main('horizontal_push'),
@@ -93,6 +112,7 @@ function strengthSplit(perWeek: number): SplitDef | null {
           key: 'B',
           title: 'Становая и жим стоя',
           zone: 'full',
+          byLifts: true,
           slots: [
             main('hinge'),
             main('vertical_push'),
@@ -111,8 +131,9 @@ function strengthSplit(perWeek: number): SplitDef | null {
       sessions: [
         {
           key: 'A',
-          title: 'День приседа',
+          title: 'Присед',
           zone: 'full',
+          byLifts: true,
           slots: [
             main('squat'),
             acc('horizontal_push', 1),
@@ -124,8 +145,9 @@ function strengthSplit(perWeek: number): SplitDef | null {
         },
         {
           key: 'B',
-          title: 'День жима',
+          title: 'Жим лёжа',
           zone: 'upper',
+          byLifts: true,
           slots: [
             main('horizontal_push'),
             main('vertical_pull'),
@@ -137,8 +159,9 @@ function strengthSplit(perWeek: number): SplitDef | null {
         },
         {
           key: 'C',
-          title: 'День становой',
+          title: 'Становая',
           zone: 'full',
+          byLifts: true,
           slots: [
             main('hinge'),
             acc('squat', 1),
@@ -298,11 +321,11 @@ function splitFor(perWeek: number, goal: Goal): SplitDef {
     };
   }
   return {
-    name: 'Толкай/тяни/ноги',
+    name: 'Грудь и плечи / спина / ноги',
     sessions: [
       {
         key: 'A',
-        title: 'Толкай',
+        title: 'Грудь, плечи, трицепс',
         zone: 'push',
         slots: [
           main('horizontal_push'),
@@ -314,7 +337,7 @@ function splitFor(perWeek: number, goal: Goal): SplitDef {
       },
       {
         key: 'B',
-        title: 'Тяни',
+        title: 'Спина и бицепс',
         zone: 'pull',
         slots: [
           main('vertical_pull'),
@@ -390,9 +413,12 @@ export function buildRulesTemplate(
   const sessions: SessionTemplate[] = split.sessions.map((def) => {
     const used = new Set<string>();
     const exercises: TemplateExercise[] = [];
+    const mains: Exercise[] = [];
     for (const slot of def.slots) {
       const e = pick(slot, used);
       if (!e) continue;
+      // В силовой день главное — первое движение и второе, только если оно из троеборья или жим стоя.
+      if (slot.role === 'main' && (mains.length === 0 || LIFT_TITLE[e.slug])) mains.push(e);
       used.add(e.slug);
       usedInBlock.add(e.slug);
       exercises.push(prescribe(e, slot.role));
@@ -413,7 +439,7 @@ export function buildRulesTemplate(
     }
     return {
       key: def.key,
-      title: def.title,
+      title: (def.byLifts && liftsTitle(mains)) || def.title,
       exercises: fitIntoMinutes(exercises, minutes, available, priority),
     };
   });
@@ -484,7 +510,7 @@ function fallbackSession(available: Exercise[], scheme: Scheme): SessionTemplate
     .slice(0, 5);
   return {
     key: 'A',
-    title: 'Тренировка A',
+    title: 'Фулбади',
     exercises: picks.map((e) => ({
       slug: e.slug,
       sets: scheme.acc[2],
