@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { ArrowLeft, ChevronRight, Crosshair, Dumbbell, Star, TriangleAlert } from 'lucide-react';
 import type {
@@ -136,7 +136,12 @@ function Figure({
     .filter((i) => i.view === view);
 
   return (
-    <svg className="body-figure" viewBox="-14 -50 228 482" aria-hidden="true">
+    <svg
+      className="body-figure"
+      viewBox="-14 -50 228 482"
+      aria-hidden="true"
+      style={{ '--relief': shape.relief.toFixed(2) } as CSSProperties}
+    >
       <line className="ground" x1="18" x2="182" y1={GROUND + 1.5} y2={GROUND + 1.5} />
       {view === 'front' && (
         <g className="height-mark">

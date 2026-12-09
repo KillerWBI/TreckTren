@@ -41,6 +41,8 @@ export interface Build {
   neck: number;
   delts: number;
   chest: number;
+  /** Широчайшие: ширина спины под мышками — V-силуэт. */
+  lats: number;
   waist: number;
   hips: number;
   arm: number;
@@ -55,6 +57,8 @@ export interface Shape {
   skin: Build;
   /** Уровни мышц 0…1 — от них брюшко мышцы. */
   levels: Record<MuscleGroup, number | null>;
+  /** Рельеф 0…1: сухо и много мышц — линии и волокна резкие, жир их сглаживает. */
+  relief: number;
 }
 
 const clamp = (n: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, n));
@@ -97,18 +101,30 @@ const avg = (...v: Array<number | null>) => {
 export function shapeOf(body: PortraitBody, growth = 1): Shape {
   const female = body.sex === 'female';
   const lv = (m: MuscleGroup) => body.levels[m] ?? 0.35;
+  // Сколько мышц вообще: индекс сухой массы (FFMI) — сухой вес на квадрат роста.
+  // Уровни силовых считаются от веса тела и говорят только о пропорциях между мышцами,
+  // а общий объём — от сухой массы: тяжелее при том же жире — мышцы толще.
+  const heightM = clamp(body.heightCm, 140, 220) / 100;
+  const leanKg = body.weightKg * (1 - clamp(body.bodyFatPct, 3, 60) / 100);
+  const ffmi = leanKg / (heightM * heightM);
+  const mass = clamp(Math.sqrt(ffmi / (female ? 15.5 : 20)), 0.82, 1.3);
   // Мышцы: 0,5 — шаблон, сильнее — толще.
   const m = (level: number, k: number) => 1 + (level - 0.5) * k;
   const lean: Build = {
-    neck: clamp(m(lv('traps'), 0.3), 0.85, 1.25),
-    delts: clamp(m(lv('shoulders'), 0.28) * (female ? 0.9 : 1), 0.78, 1.25),
-    chest: clamp(m(avg(lv('chest'), lv('back'))!, 0.22) * (female ? 0.92 : 1), 0.8, 1.2),
-    waist: clamp(m(lv('abs'), 0.08) * (female ? 0.88 : 1), 0.8, 1.1),
-    hips: clamp(m(lv('glutes'), 0.12) * (female ? 1.08 : 1), 0.85, 1.25),
-    arm: clamp(m(avg(lv('biceps'), lv('triceps'))!, 0.5) * (female ? 0.86 : 1), 0.72, 1.3),
-    forearm: clamp(m(lv('forearms'), 0.36) * (female ? 0.88 : 1), 0.75, 1.25),
-    thigh: clamp(m(avg(lv('quads'), lv('hamstrings'))!, 0.4) * (female ? 0.96 : 1), 0.78, 1.3),
-    calf: clamp(m(lv('calves'), 0.32), 0.8, 1.25),
+    neck: clamp(m(lv('traps'), 0.3) * mass, 0.8, 1.4),
+    delts: clamp(m(lv('shoulders'), 0.32) * (female ? 0.9 : 1) * mass, 0.75, 1.4),
+    chest: clamp(m(lv('chest'), 0.26) * (female ? 0.92 : 1) * mass, 0.78, 1.35),
+    lats: clamp(m(lv('back'), 0.4) * (female ? 0.9 : 1) * mass, 0.78, 1.45),
+    waist: clamp(m(lv('abs'), 0.08) * (female ? 0.88 : 1) * Math.sqrt(mass), 0.8, 1.15),
+    hips: clamp(m(lv('glutes'), 0.14) * (female ? 1.08 : 1) * Math.sqrt(mass), 0.85, 1.3),
+    arm: clamp(m(avg(lv('biceps'), lv('triceps'))!, 0.5) * (female ? 0.86 : 1) * mass, 0.7, 1.45),
+    forearm: clamp(m(lv('forearms'), 0.36) * (female ? 0.88 : 1) * mass, 0.72, 1.35),
+    thigh: clamp(
+      m(avg(lv('quads'), lv('hamstrings'))!, 0.4) * (female ? 0.96 : 1) * mass,
+      0.75,
+      1.45,
+    ),
+    calf: clamp(m(lv('calves'), 0.32) * mass, 0.78, 1.35),
   };
   // Жир сверх сухого: у мужчин копится на животе, у женщин — на бёдрах и ягодицах.
   const fat = Math.max(0, (body.bodyFatPct - (female ? 16 : 9)) / 10);
@@ -117,6 +133,7 @@ export function shapeOf(body: PortraitBody, growth = 1): Shape {
         neck: 0.08,
         delts: 0.04,
         chest: 0.07,
+        lats: 0.06,
         waist: 0.12,
         hips: 0.15,
         arm: 0.15,
@@ -128,6 +145,7 @@ export function shapeOf(body: PortraitBody, growth = 1): Shape {
         neck: 0.08,
         delts: 0.04,
         chest: 0.07,
+        lats: 0.08,
         waist: 0.2,
         hips: 0.09,
         arm: 0.15,
@@ -135,12 +153,9 @@ export function shapeOf(body: PortraitBody, growth = 1): Shape {
         thigh: 0.12,
         calf: 0.06,
       };
-  const skin = {} as Build;
-  for (const key of Object.keys(fatK) as Array<keyof Build>) {
-    skin[key] = lean[key] * (1 + fat * fatK[key]);
-  }
 
-  // Замеры лентой важнее модели: кожа повторяет обхват, мышцы не толще кожи.
+  // Замеры лентой важнее модели: кожа повторяет обхват, мышцы — обхват за вычетом жира.
+  // Обхват вырос при том же жире — значит, выросли мышцы, а не только контур.
   if (body.girths) {
     const k = clamp(body.heightCm / 180, 0.8, 1.2);
     for (const site of Object.keys(body.girths) as MeasureSite[]) {
@@ -148,10 +163,19 @@ export function shapeOf(body: PortraitBody, growth = 1): Shape {
       if (value === undefined) continue;
       const key = SITE_BUILD[site];
       const ratio = clamp(value / (REF_GIRTH[site][female ? 1 : 0] * k), 0.7, 1.5);
-      skin[key] = ratio;
-      lean[key] = Math.min(lean[key], ratio / (1 + fat * fatK[key]));
+      const muscle = ratio / (1 + fat * fatK[key]);
+      // Грудь меряют вместе со спиной: широчайшие растут вместе с обхватом груди.
+      if (key === 'chest') lean.lats = clamp(lean.lats * (muscle / lean.chest), 0.75, 1.5);
+      lean[key] = muscle;
     }
   }
+  const skin = {} as Build;
+  for (const key of Object.keys(fatK) as Array<keyof Build>) {
+    skin[key] = lean[key] * (1 + fat * fatK[key]);
+  }
+  // Рельеф: сухо — видно каждую мышцу, жир сглаживает; крупные мышцы видны и сквозь жир.
+  const dry = clamp(((female ? 30 : 22) - body.bodyFatPct) / (female ? 16 : 14), 0, 1);
+  const relief = clamp(0.25 + 0.6 * dry + 0.5 * (mass - 1), 0.15, 1);
   return {
     frame: {
       shoulders: female ? 0.9 : 1,
@@ -162,6 +186,7 @@ export function shapeOf(body: PortraitBody, growth = 1): Shape {
     lean,
     skin,
     levels: body.levels,
+    relief,
   };
 }
 
@@ -171,6 +196,7 @@ export function flatten(s: Shape): number[] {
     x.neck,
     x.delts,
     x.chest,
+    x.lats,
     x.waist,
     x.hips,
     x.arm,
@@ -183,6 +209,7 @@ export function flatten(s: Shape): number[] {
     s.frame.pelvis,
     s.frame.height,
     s.frame.growth,
+    s.relief,
     ...b(s.lean),
     ...b(s.skin),
   ];
@@ -193,17 +220,19 @@ export function unflatten(v: number[], levels: Shape['levels']): Shape {
     neck: v[o]!,
     delts: v[o + 1]!,
     chest: v[o + 2]!,
-    waist: v[o + 3]!,
-    hips: v[o + 4]!,
-    arm: v[o + 5]!,
-    forearm: v[o + 6]!,
-    thigh: v[o + 7]!,
-    calf: v[o + 8]!,
+    lats: v[o + 3]!,
+    waist: v[o + 4]!,
+    hips: v[o + 5]!,
+    arm: v[o + 6]!,
+    forearm: v[o + 7]!,
+    thigh: v[o + 8]!,
+    calf: v[o + 9]!,
   });
   return {
     frame: { shoulders: v[0]!, pelvis: v[1]!, height: v[2]!, growth: v[3]! },
-    lean: b(4),
-    skin: b(13),
+    relief: v[4]!,
+    lean: b(5),
+    skin: b(15),
     levels,
   };
 }
@@ -221,8 +250,9 @@ function torsoFactor(y: number, f: Frame, b: Build): number {
     [74, b.neck],
     [84, shoulders],
     [100, (shoulders + b.chest) / 2],
-    [122, b.chest],
-    [158, (b.chest + b.waist) / 2],
+    [122, Math.max(b.chest, (b.chest + b.lats) / 2)],
+    [140, Math.max((b.chest + b.waist) / 2, b.lats)],
+    [162, (b.lats + 2 * b.waist) / 3],
     [182, b.waist],
     [206, hips],
     [240, hips],
@@ -972,10 +1002,11 @@ export const BACK: MuscleDef[] = [
     'Широчайшая',
     'back',
     'torso',
-    [104, 128, 108, 176, 126, 204],
+    // От остистых отростков и гребня таза до нижних рёбер сбоку — край идёт по боку тела.
+    [104, 128, 108, 176, 123, 201, 130.5, 172],
     [136, 117, 138.5, 124],
-    3.5,
-    14,
+    3.2,
+    16,
     { i: 'arm' },
   ),
   mus(
@@ -1326,7 +1357,27 @@ export interface MuscleGeometry {
   center: P;
 }
 
-/** Мышца на фигуре: контур и волокна. Брюшко тем выпуклее, чем мышца сильнее. */
+/** Какая толщина тела отвечает за объём мышцы. */
+const GROUP_BUILD: Record<MuscleGroup, keyof Build> = {
+  chest: 'chest',
+  back: 'lats',
+  shoulders: 'delts',
+  biceps: 'arm',
+  triceps: 'arm',
+  forearms: 'forearm',
+  traps: 'neck',
+  abs: 'waist',
+  quads: 'thigh',
+  hamstrings: 'thigh',
+  glutes: 'hips',
+  adductors: 'thigh',
+  calves: 'calf',
+};
+
+/**
+ * Мышца на фигуре: контур и волокна. Брюшко тем выпуклее, чем мышца сильнее
+ * и чем толще эта часть тела: выросла рука — бицепс круглее, а не просто шире.
+ */
 export function muscleGeometry(def: MuscleDef, s: Shape, flip: boolean): MuscleGeometry {
   const map = (p: TP) => {
     const q = place(p, def.part, s.frame, s.lean);
@@ -1336,7 +1387,8 @@ export function muscleGeometry(def: MuscleDef, s: Shape, flip: boolean): MuscleG
   const I = def.insertion.map(map);
   const level = def.group ? (s.levels[def.group] ?? 0.35) : 0.4;
   const scale = s.frame.height * s.frame.growth;
-  const bulge = def.bulge * scale * (0.7 + 0.6 * level);
+  const thick = def.group ? s.lean[GROUP_BUILD[def.group]] : 1;
+  const bulge = def.bulge * scale * (0.7 + 0.6 * level) * thick ** 1.5;
 
   const o0 = along(O, 0);
   const i0 = along(I, 0);
