@@ -3114,9 +3114,10 @@ input[type='range'].range[data-empty]::-webkit-slider-thumb {
   opacity: 0.7;
 }
 
+/* Рельеф (--relief 0…1, от жира и объёма мышц): сухо — швы между мышцами и волокна резкие. */
 .m-fill {
   stroke: var(--muscle-edge);
-  stroke-width: 0.7;
+  stroke-width: calc(0.35 + 0.75 * var(--relief, 0.5));
   stroke-linejoin: round;
   transition:
     fill 0.4s var(--ease),
@@ -3127,6 +3128,7 @@ input[type='range'].range[data-empty]::-webkit-slider-thumb {
   fill: none;
   stroke: var(--fiber);
   stroke-width: 0.55;
+  opacity: calc(0.25 + 0.95 * var(--relief, 0.5));
   stroke-linecap: round;
   pointer-events: none;
 }
