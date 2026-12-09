@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { BlockTemplate, PlannedSession, SessionView } from '@trektren/shared';
 import { historyStepsAvg } from '../src/modules/day/norm.js';
+import { titleSaysContent } from '../src/modules/plan/normalize.js';
 import { capWeeklyJump, holdAfterMisses } from '../src/modules/plan/progression.js';
 import { checkWeekly } from '../src/modules/progress/weekly.js';
 
@@ -110,5 +111,16 @@ describe('проверка недельного разбора', () => {
     expect(
       checkWeekly({ text: 'Ты недоедаешь, энергии не хватает.', actions: [] }, false),
     ).toHaveLength(0);
+  });
+});
+
+describe('название тренировки от ИИ', () => {
+  it('пустые названия не проходят', () => {
+    for (const t of ['Тренировка A', 'День 1', 'B', 'Session B', 'Upper day']) {
+      expect(titleSaysContent(t)).toBe(false);
+    }
+    for (const t of ['Присед', 'Жим лёжа', 'Верх 1', 'Грудь, плечи, трицепс', 'Ноги']) {
+      expect(titleSaysContent(t)).toBe(true);
+    }
   });
 });

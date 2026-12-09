@@ -101,7 +101,7 @@ describe('план по правилам', () => {
     expect(rulesFor(card, all, week([0, 3])).sessions).toHaveLength(3);
     expect(rulesFor(card, all, week([0, 2, 4])).split).toMatch(/Фулбади/);
     expect(rulesFor(card, all, week([0, 1, 3, 4])).split).toMatch(/Верх/);
-    expect(rulesFor(card, all, week([0, 1, 2, 3, 4])).split).toMatch(/Толкай/);
+    expect(rulesFor(card, all, week([0, 1, 2, 3, 4])).split).toMatch(/Грудь и плечи/);
   });
 
   it('силовая цель: при 3 днях — день приседа, жима и становой, не фулбади', async () => {
@@ -118,6 +118,26 @@ describe('план по правилам', () => {
       rulesFor({ ...strong, availability: { sessionsPerWeek: 2 } }, all, week([0, 3])).sessions[1]!
         .exercises[0]!.slug,
     ).toBe('deadlift');
+  });
+
+  it('названия дней: силовые — по движениям, сплит — по мышцам', async () => {
+    const { all } = await base();
+    const strong = { ...card, goals: { primary: 'strength' as const } };
+    expect(rulesFor(strong, all, week([1, 3, 6])).sessions.map((s) => s.title)).toEqual([
+      'Присед',
+      'Жим лёжа',
+      'Становая',
+    ]);
+    expect(
+      rulesFor({ ...strong, availability: { sessionsPerWeek: 2 } }, all, week([0, 3])).sessions.map(
+        (s) => s.title,
+      ),
+    ).toEqual(['Присед и жим лёжа', 'Становая и жим стоя']);
+    expect(rulesFor(card, all, week([0, 1, 2, 3, 4])).sessions.map((s) => s.title)).toEqual([
+      'Грудь, плечи, трицепс',
+      'Спина и бицепс',
+      'Ноги',
+    ]);
   });
 
   it('тренировка укладывается в заданное время', async () => {
@@ -458,7 +478,7 @@ describe('проверка шаблона от ИИ', () => {
     sessions: [
       {
         key: 'A',
-        title: 'A',
+        title: 'Верх',
         exercises: [
           { slug: 'bench-press', sets: 4, repsMin: 8, repsMax: 5 },
           { slug: 'barbell-row', sets: 4, repsMin: 6, repsMax: 8 },
