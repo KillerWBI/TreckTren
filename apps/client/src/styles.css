@@ -1975,6 +1975,15 @@ input[type='range'].range[data-empty]::-webkit-slider-thumb {
   text-align: center;
 }
 
+.set-rir select {
+  /* Без стрелки: на 375 px она съедала половину цифры. */
+  padding: 6px 2px;
+  -webkit-appearance: none;
+  appearance: none;
+  background-image: none;
+  text-align-last: center;
+}
+
 .set-row[data-saved] input,
 .set-row[data-saved] select {
   border-color: var(--green);

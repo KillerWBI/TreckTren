@@ -36,6 +36,7 @@ import { filterAvailable } from './availability.js';
 import { deloadWeekStart, layoutSessions, type LaidOutSession } from './layout.js';
 import { loadFor } from './loads.js';
 import { normalizeTemplate } from './normalize.js';
+import { capWeeklyJump, holdAfterMisses } from './progression.js';
 import { buildPlanMessages } from './prompt.js';
 import { buildRulesTemplate } from './rules.js';
 import { describeSchedule } from './schedule.js';
@@ -92,7 +93,7 @@ export async function getPlan(userId: string, ai: AiProvider): Promise<PlanRespo
     changedSince(userId, block.created_at),
     userToday(userId),
   ]);
-  const sessions = rows.map((r) => toSessionView(r, ctx, today));
+  const sessions = buildSessionViews(rows, block.plan_json.template, ctx, today);
   const testDate = sessions.find((x) => x.phase === 'test')?.date ?? null;
   const missed = sessions.filter((x) => x.status === 'missed').length;
   return {
@@ -126,11 +127,62 @@ export async function loadContext(userId: string): Promise<LoadContext> {
   };
 }
 
+/**
+ * Сессии блока для показа: при пропусках нагрузка не растёт, а вес — не больше +5% к прошлой
+ * такой же тренировке. Один конвейер для плана и экрана тренировки, чтобы цифры совпадали.
+ */
+export function buildSessionViews(
+  rows: SessionRow[],
+  template: BlockTemplate,
+  ctx: LoadContext,
+  today: string,
+): SessionView[] {
+  const held = holdAfterMisses(
+    rows.map((r) => ({
+      date: r.date,
+      planned_json: r.planned_json,
+      finished: Boolean(r.workout_finished_at),
+      missed: isMissed(r, today),
+    })),
+    template,
+    today,
+  );
+  return capWeeklyJump(
+    rows.map((r, i) =>
+      toSessionView({ ...r, planned_json: held.get(i) ?? r.planned_json }, ctx, today),
+    ),
+    ctx.exercises,
+    today,
+  );
+}
+
+/** Сессия по id — через тот же конвейер, что и весь план. */
+export async function sessionViewById(
+  sessionId: string,
+  ctx: LoadContext,
+  today: string,
+): Promise<SessionView | null> {
+  const { rows } = await pool.query<SessionRow & { plan_json: StoredPlan }>(
+    `${SESSION_SELECT.replace('SELECT s.id', 'SELECT b.plan_json, s.id')}
+     JOIN training_blocks b ON b.id = s.block_id
+     WHERE s.block_id = (SELECT block_id FROM scheduled_sessions WHERE id = $1)
+     ORDER BY s.date`,
+    [sessionId],
+  );
+  if (rows.length === 0) return null;
+  const views = buildSessionViews(rows, rows[0]!.plan_json.template, ctx, today);
+  return views.find((v) => v.id === sessionId) ?? null;
+}
+
+/** Пропущена: день прошёл, тренировки нет, и это не пустой день «после блока». */
+function isMissed(r: SessionRow, today: string): boolean {
+  return (
+    r.status === 'planned' && !r.workout_id && r.date < today && r.planned_json.exercises.length > 0
+  );
+}
+
 export function toSessionView(r: SessionRow, ctx: LoadContext, today: string): SessionView {
-  const hasWorkout = Boolean(r.workout_id);
-  // Пропущена: день прошёл, тренировки нет, и это не пустой день «после блока».
-  const missed =
-    r.status === 'planned' && !hasWorkout && r.date < today && r.planned_json.exercises.length > 0;
+  const missed = isMissed(r, today);
   return {
     id: r.id,
     date: r.date,

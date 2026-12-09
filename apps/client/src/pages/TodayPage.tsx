@@ -235,11 +235,13 @@ function Calories({ day }: { day: DayResponse }) {
           <div>
             <dt>
               Шаги сверх 3000
-              {norm.stepsSource === 'average'
-                ? ' (по средним из профиля — впиши свои вечером)'
-                : norm.stepsSource === 'none'
-                  ? ' (не вписаны)'
-                  : ''}
+              {norm.stepsSource === 'history'
+                ? ' (твоё среднее за 2 недели — впиши сегодняшние вечером)'
+                : norm.stepsSource === 'average'
+                  ? ' (по средним из профиля — впиши свои вечером)'
+                  : norm.stepsSource === 'none'
+                    ? ' (не вписаны)'
+                    : ''}
             </dt>
             <dd>+{num(norm.parts.steps)}</dd>
           </div>
@@ -362,9 +364,11 @@ function Steps({ date, day }: { date: string; day: DayResponse }) {
       />
       {day.norm && day.norm.parts.steps > 0 && (
         <p className="plan-hint">
-          {day.norm.stepsSource === 'average'
-            ? `Пока не вписаны — к норме добавлено ${num(day.norm.parts.steps)} ккал по средним шагам из профиля.`
-            : `Ходьба добавила к норме ${num(day.norm.parts.steps)} ккал.`}
+          {day.norm.stepsSource === 'history'
+            ? `Пока не вписаны — к норме добавлено ${num(day.norm.parts.steps)} ккал по твоему среднему за 2 недели.`
+            : day.norm.stepsSource === 'average'
+              ? `Пока не вписаны — к норме добавлено ${num(day.norm.parts.steps)} ккал по средним шагам из профиля.`
+              : `Ходьба добавила к норме ${num(day.norm.parts.steps)} ккал.`}
         </p>
       )}
     </section>

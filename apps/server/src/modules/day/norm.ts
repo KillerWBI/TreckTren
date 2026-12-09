@@ -43,6 +43,8 @@ export interface NormInput {
   date: string;
   weightKg: number | null;
   steps: number | null;
+  /** Среднее по своим записям шагов за прошлые дни (null — записей мало). Важнее профиля. */
+  historySteps?: number | null;
   /** Минуты тренировки в этот день; null — дня отдыха. */
   trainingMinutes: number | null;
   adjust: number;
@@ -72,6 +74,9 @@ export function computeNorm(input: NormInput): { norm: DayNorm | null; missing: 
   if (input.steps !== null) {
     stepsSource = 'logged';
     steps = input.steps;
+  } else if (input.historySteps) {
+    stepsSource = 'history';
+    steps = input.historySteps;
   } else if (card.activity?.avgSteps) {
     stepsSource = 'average';
     steps = card.activity.avgSteps;
@@ -108,6 +113,17 @@ export function computeNorm(input: NormInput): { norm: DayNorm | null; missing: 
     },
     missing: [],
   };
+}
+
+/** Минимум дней с записью шагов, чтобы верить своему среднему больше, чем профилю. */
+export const HISTORY_STEPS_MIN_DAYS = 3;
+/** За сколько прошлых дней берём среднее шагов. */
+export const HISTORY_STEPS_DAYS = 14;
+
+/** Среднее шагов по прошлым дням; меньше 3 записей — null (тогда берём профиль). */
+export function historyStepsAvg(rows: Array<{ steps: number }>): number | null {
+  if (rows.length < HISTORY_STEPS_MIN_DAYS) return null;
+  return Math.round(rows.reduce((a, r) => a + r.steps, 0) / rows.length);
 }
 
 const round10 = (n: number) => Math.round(n / 10) * 10;
